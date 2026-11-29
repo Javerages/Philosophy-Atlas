@@ -1,0 +1,2 @@
+# Philosophy-Atlas
+Philosophy Atlas
