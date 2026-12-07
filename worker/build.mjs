@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-const root = new URL('../', import.meta.url);
-const read = file => readFile(new URL(file, root), 'utf8');
-const files = {
+const projectRoot = new URL('../', import.meta.url);
+const readSourceFile = (file) => readFile(new URL(file, projectRoot), 'utf8');
+const assetContentTypes = {
   'index.html': 'text/html',
   'style.css': 'text/css',
   'catalog.js': 'text/javascript',
@@ -13,11 +13,25 @@ const files = {
   'database.js': 'text/javascript',
   'map-image.js': 'text/javascript'
 };
-const assets = Object.fromEntries(await Promise.all(Object.entries(files).map(async ([file, type]) => [
-  '/' + file, [type + '; charset=utf-8', await read('dist/' + file)]
-])));
+const assets = Object.fromEntries(
+  await Promise.all(
+    Object.entries(assetContentTypes).map(async ([file, type]) => [
+      '/' + file,
+      [type + '; charset=utf-8', await readSourceFile('dist/' + file)]
+    ])
+  )
+);
 assets['/'] = assets['/index.html'];
-const shared = (await read('dist/completion.js')).split('async function completeConcept')[0];
-const worker = await read('worker/index.mjs');
-await mkdir(new URL('dist/server/', root), { recursive: true });
-await writeFile(new URL('dist/server/index.js', root), 'const assets = ' + JSON.stringify(assets) + ';\n' + shared + worker);
+const sharedCompletionSource = (
+  await readSourceFile('dist/completion.js')
+).split('async function completeConcept')[0];
+const workerSource = await readSourceFile('worker/index.mjs');
+await mkdir(new URL('dist/server/', projectRoot), { recursive: true });
+await writeFile(
+  new URL('dist/server/index.js', projectRoot),
+  'const assets = ' +
+    JSON.stringify(assets) +
+    ';\n' +
+    sharedCompletionSource +
+    workerSource
+);
