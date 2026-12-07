@@ -9,7 +9,9 @@ const files = {
   'D3-LICENSE.txt': 'text/plain',
   'completion.js': 'text/javascript',
   'app.js': 'text/javascript',
-  'library.js': 'text/javascript'
+  'library.js': 'text/javascript',
+  'database.js': 'text/javascript',
+  'map-image.js': 'text/javascript'
 };
 const assets = Object.fromEntries(await Promise.all(Object.entries(files).map(async ([file, type]) => [
   '/' + file, [type + '; charset=utf-8', await read('dist/' + file)]

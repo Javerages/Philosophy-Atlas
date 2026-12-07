@@ -1,4 +1,4 @@
-﻿const catalogSections = [
+const catalogSections = [
   ['Metaphysics', [
     ['Free will', 'The capacity to choose and act freely.', "Augustine, Thomas Aquinas, Harry Frankfurt"],
     ['Determinism', 'The view that prior conditions and the laws of nature fix what happens next.', "Baruch Spinoza, Pierre-Simon Laplace"],
@@ -127,6 +127,32 @@ const philosophyCatalog = catalogSections.flatMap(([category, entries]) =>
 
 // A fifth field denotes the result of a two-to-one synthesis.
 const philosophyConnections = [
+  ['Hard determinism', 'Moral responsibility', 'related', 'Hard determinism challenges the idea that people deserve blame or punishment simply because they freely chose to act.'],
+  ['Idealism', 'Phenomenology', 'related', 'Husserl’s transcendental phenomenology connects the study of experience with a form of transcendental idealism.'],
+  ['Nominalism', 'Reference', 'related', 'Nominalists can ask how general expressions work without assuming that those expressions refer to universals.'],
+  ['Rationalism', 'Foundationalism', 'related', 'Descartes’s project combines reliance on reason with a search for beliefs that can support the rest of his knowledge.'],
+  ['Coherentism', 'Coherence theory of truth', 'related', 'Both appeal to coherence, but coherentism about justification asks what makes a belief reasonable, while a coherence theory of truth asks what makes it true.'],
+  ['Reliabilism', 'Fallibilism', 'related', 'A reliable process can sometimes produce a false belief, so reliability can support justification without guaranteeing truth.'],
+  ['Intellectual humility', 'Testimony', 'related', 'Recognizing the limits of one’s own knowledge can help one take other people’s expertise seriously.'],
+  ['Duty ethics', 'Consequentialism', 'opposites', 'Duty-based views can forbid an action even when it would produce better consequences.'],
+  ['Moral relativism', 'Social construction', 'related', 'Social practices can shape which norms people accept. Whether moral truth itself varies with those practices is a further question.'],
+  ['Communitarianism', 'Social construction', 'related', 'Communitarian accounts ask how shared practices and institutions shape individual identity and commitments.'],
+  ['Panpsychism', 'Emergence', 'related', 'Some panpsychists treat basic experience as fundamental and still need to explain how complex, unified consciousness arises.'],
+  ['Extended mind', 'Functionalism', 'related', 'If causal role helps determine what counts as a mental process, an external resource can sometimes fill that role.'],
+  ['Implicature', 'Meaning as use', 'related', 'Implicature illustrates how context and conversational practice affect what a speaker communicates.'],
+  ['Soundness', 'Truth conditions', 'related', 'Checking whether a deductive argument is sound requires checking the truth of its premises as well as its validity.'],
+  ['Paradox', 'Truth conditions', 'related', 'The liar paradox challenges accounts of when sentences that speak about their own truth are true.'],
+  ['Reductionism', 'Physicalism', 'related', 'Some physicalists seek reductions to physical explanations. Other physicalists allow higher-level explanations to remain indispensable.'],
+  ['Paradigm shift', 'Underdetermination', 'related', 'Evidence can leave room for rival frameworks. Kuhn also emphasizes that changes of paradigm can change standards of evaluation.'],
+  ['Existential nihilism', 'Existentialism', 'related', 'Some existentialists ask how people can make commitments and find purpose without assuming life comes with an inherent meaning.'],
+  ['Apatheia', 'Eudaimonia', 'related', 'In Stoicism, freedom from disruptive passions can accompany the exercise of virtue that constitutes flourishing.'],
+  ['Impermanence', 'No-self', 'related', 'Early Buddhist teachings describe the changing components of a person as unsuitable candidates for an enduring self.'],
+  ['The sublime', 'Aesthetic experience', 'related', 'The sublime is a kind of aesthetic experience in which overwhelming scale or power can matter more than harmony.'],
+  ['Mimesis', 'Institutional theory of art', 'related', 'Representation concerns what a work does. The institutional account also asks how an object acquires the standing of an artwork.'],
+  ['Taste', 'Disinterested pleasure', 'related', 'Kant connects judgments of taste to enjoyment independent of a desire to possess or use the object.'],
+  ['Anthropocentrism', 'Deep ecology', 'opposites', 'Deep ecology rejects treating human interests as the sole basis for valuing nonhuman life.'],
+  ['Compatibilism', 'Moral responsibility', 'related', 'Compatibilists can account for responsibility through capacities such as responding to reasons even if actions are determined.'],
+  ['Alienation', 'Collective action', 'related', 'In some social theories, acting together can help people regain influence over institutions they experience as outside their control.'],
 ['Libertarian free will', 'Mind–body dualism', 'related', 'Some accounts of agent causation appeal to a distinction between the acting mind and physical events.'],
   ['Realism about universals', 'Scientific realism', 'related', 'Commitments to scientific kinds can raise the separate question of whether repeatable kinds exist.'],
   ['Foundationalism', 'Fallibilism', 'related', 'Some foundationalists grant certain beliefs basic justification while allowing them to be mistaken.'],

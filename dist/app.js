@@ -21,14 +21,35 @@ const seed = {
   ]
 };
 const storageKey = 'philosophy-atlas-v1';
-let data = structuredClone(seed);
-try {
-  const saved = JSON.parse(localStorage.getItem(storageKey));
-  if (saved?.concepts?.length && saved.types?.length && Array.isArray(saved.relations)) data = saved;
-} catch {}
+const randomStorageKey = 'philosophy-atlas-random-v1';
+function readMap(key) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (Array.isArray(saved?.concepts) && saved.types?.length && Array.isArray(saved.relations)) return saved;
+  } catch {}
+}
+let personalMap = readMap(storageKey) ?? structuredClone(seed);
+let data = readMap(randomStorageKey) ?? personalMap;
+const isRandomMap = () => data !== personalMap;
+function saveMap(key, map) {
+  try {
+    localStorage.setItem(key, JSON.stringify(map));
+    return true;
+  } catch {
+    document.querySelector('.footer').textContent = 'Browser storage is unavailable. Changes are kept until you close this page.';
+    return false;
+  }
+}
 function save() {
-  try { localStorage.setItem(storageKey, JSON.stringify(data)); }
-  catch { document.querySelector('.footer').textContent = 'Browser storage is unavailable. Changes are kept until you close this page.'; }
+  saveMap(isRandomMap() ? randomStorageKey : storageKey, data);
+}
+function archiveConcepts(items) {
+  const archived = new Map((personalMap.archivedConcepts ?? []).map(item => [item.name, item]));
+  for (const { name, category, detail, associated } of items) {
+    archived.set(name, { name, category, detail, associated });
+  }
+  personalMap.archivedConcepts = [...archived.values()];
+  if (isRandomMap()) saveMap(storageKey, personalMap);
 }
 const normalize = text => text.toLocaleLowerCase().trim().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const concept = id => data.concepts.find(item => item.id === id);
@@ -50,6 +71,11 @@ const simulation = d3?.forceSimulation([])
   .force('homeX', d3.forceX(node => node.homeX).strength(.27))
   .force('homeY', d3.forceY(node => node.homeY).strength(.27))
   .velocityDecay(.52).on('tick', draw).stop();
+let draggingNode = false;
+function resumeLayout(minimumAlpha = 0) {
+  if (!simulation || draggingNode || reducedMotion.matches || proposalDialog.open || !world.clientWidth) return;
+  simulation.alpha(Math.max(simulation.alpha(), minimumAlpha)).restart();
+}
 function keepInBounds(x, y, node) {
   const wide = node.button.offsetWidth / 2 + 5;
   const tall = node.button.offsetHeight / 2 + 5;
@@ -58,23 +84,63 @@ function keepInBounds(x, y, node) {
 const drag = d3?.drag().container(() => world).clickDistance(4)
   .subject((event, node) => ({ x: node.x, y: node.y }))
   .on('start', (event, node) => {
+    draggingNode = true;
+    simulation.stop();
+    node.dragOrigin = { x: node.x, y: node.y };
+    node.dragMoved = false;
     node.fx = node.x;
     node.fy = node.y;
     node.button.classList.add('dragging');
-    if (!event.active && !reducedMotion.matches) simulation.alphaTarget(.17).restart();
   })
   .on('drag', (event, node) => {
+    node.dragMoved ||= Math.hypot(event.x - node.dragOrigin.x, event.y - node.dragOrigin.y) > 8;
     [node.x, node.y] = keepInBounds(event.x, event.y, node);
     node.fx = node.x;
     node.fy = node.y;
     draw();
+    markDropTarget(node);
   })
   .on('end', (event, node) => {
-    if (!event.active) simulation.alphaTarget(0);
+    draggingNode = event.active > 0;
+    const cancelled = event.sourceEvent?.type === 'touchcancel';
+    const target = !cancelled && !event.active && dropTarget(node);
+    node.dropHighlight?.classList.remove('drop-target');
+    node.dropHighlight = undefined;
     node.button.classList.remove('dragging');
     node.fx = node.fy = null;
-    rememberPosition(node);
+    if (target || cancelled) {
+      node.x = node.dragOrigin.x;
+      node.y = node.dragOrigin.y;
+      node.vx = node.vy = 0;
+      draw();
+      if (target) proposeRelationship(node.id, target.id);
+    } else if (node.dragMoved) {
+      rememberPosition(node);
+    }
+    resumeLayout(node.dragMoved && !target && !cancelled ? .35 : 0);
   });
+function dropTarget(node) {
+  if (!node.dragMoved) return;
+  let closest;
+  let distance = Infinity;
+  for (const candidate of graphNodes.values()) {
+    if (candidate === node || candidate.button.classList.contains('dragging')) continue;
+    const dx = node.x - candidate.x;
+    const dy = node.y - candidate.y;
+    if (Math.abs(dx) > candidate.button.offsetWidth / 2 || Math.abs(dy) > candidate.button.offsetHeight / 2) continue;
+    const candidateDistance = Math.hypot(dx, dy);
+    if (candidateDistance < distance) {
+      closest = candidate;
+      distance = candidateDistance;
+    }
+  }
+  return closest;
+}
+function markDropTarget(node) {
+  node.dropHighlight?.classList.remove('drop-target');
+  node.dropHighlight = dropTarget(node)?.button;
+  node.dropHighlight?.classList.add('drop-target');
+}
 function rememberPosition(node) {
   const item = concept(node.id);
   item.x = node.x / world.clientWidth;
@@ -108,6 +174,7 @@ function draw() {
       edge.label.setAttribute('x', x);
       edge.label.setAttribute('y', y + edge.offset - 7);
     }
+    edge.hit.setAttribute('d', edge.path.getAttribute('d'));
   }
 }
 function updateHomes(reset = false) {
@@ -121,11 +188,31 @@ function updateHomes(reset = false) {
   simulation?.force('homeY').y(node => node.homeY);
   draw();
 }
-function svg(tag, attributes) {
+function svg(tag, attributes, parent = $('edges')) {
   const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
-  $('edges').append(element);
+  parent.append(element);
   return element;
+}
+function relationshipLabel(relation) {
+  const a = concept(relation.a).name;
+  const b = concept(relation.b).name;
+  return relation.result
+    ? a + ' + ' + b + ' → ' + concept(relation.result).name
+    : a + ' · ' + b;
+}
+function showRelationship(relation) {
+  const kind = type(relation.type);
+  const names = [relation.a, relation.b].map(id => normalize(concept(id).name));
+  const result = relation.result ? normalize(concept(relation.result).name) : '';
+  const libraryMatch = philosophyConnections.find(link => link.type === kind.id &&
+    names.includes(normalize(link.a)) && names.includes(normalize(link.b)) &&
+    normalize(link.result || '') === result);
+  $('relationship-name').textContent = relationshipLabel(relation);
+  $('relationship-kind').textContent = kind.name;
+  $('relationship-explanation').textContent = relation.note?.trim() || libraryMatch?.note ||
+    'No explanation has been recorded for this relationship.';
+  $('relationship-dialog').showModal();
 }
 function showConcept(item) {
   activeConcept = item.id;
@@ -135,9 +222,19 @@ function showConcept(item) {
   const associated = item.associated || (typeof philosophyCatalog !== 'undefined' && philosophyCatalog.find(entry => normalize(entry.name) === normalize(item.name))?.associated);
   $('detail-associated').hidden = !associated;
   $('detail-associated').textContent = associated ? 'Associated philosophers and schools · ' + associated : '';
+  $('detail-related').hidden = true;
+  $('show-detail-related').textContent = 'Show related concepts';
+  $('show-detail-related').setAttribute('aria-expanded', 'false');
+  $('detail-related-status').textContent = '';
   $('detail-dialog').showModal();
 }
 function renderGraph() {
+  const visibleItems = new Set(data.concepts);
+  for (const [id, node] of graphNodes) {
+    if (visibleItems.has(node.item)) continue;
+    node.button.remove();
+    graphNodes.delete(id);
+  }
   for (const item of data.concepts) {
     if (graphNodes.has(item.id)) continue;
     const button = document.createElement('button');
@@ -145,7 +242,7 @@ function renderGraph() {
     category.textContent = item.category || 'Concept';
     button.append(item.name, category);
     button.addEventListener('click', () => showConcept(item));
-    const node = { id: item.id, button };
+    const node = { id: item.id, button, item };
     button.addEventListener('keydown', event => {
       const steps = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] };
       const step = steps[event.key];
@@ -165,12 +262,20 @@ function renderGraph() {
     const pair = [relation.a, relation.b, relation.result || ''].sort().join('|');
     const index = pairCounts.get(pair) || 0;
     pairCounts.set(pair, index + 1);
-    const path = svg('path', { fill: 'none', stroke: kind.color, 'stroke-width': 1.5, 'stroke-opacity': .78 });
-    const junction = relation.result ? svg('circle', { r: 4, fill: kind.color }) : null;
-    const label = svg('text', { fill: kind.color, 'text-anchor': 'middle' });
+    const group = svg('g', { class: 'map-edge', role: 'button', tabindex: '0', 'aria-label': kind.name + ' · ' + relationshipLabel(relation) });
+    const path = svg('path', { class: 'edge-line', fill: 'none', stroke: kind.color, 'stroke-width': 1.5, 'stroke-opacity': .78 }, group);
+    const hit = svg('path', { class: 'edge-hit', fill: 'none', stroke: 'transparent', 'stroke-width': 18 }, group);
+    const junction = relation.result ? svg('circle', { r: 4, fill: kind.color }, group) : null;
+    const label = svg('text', { fill: kind.color, 'text-anchor': 'middle' }, group);
     label.textContent = kind.name;
+    group.addEventListener('click', () => showRelationship(relation));
+    group.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      showRelationship(relation);
+    });
     const offset = index === 0 ? 0 : Math.ceil(index / 2) * 34 * (index % 2 ? -1 : 1);
-    return { path, junction, label, relation, offset };
+    return { path, hit, junction, label, relation, offset };
   });
   updateHomes();
   if (simulation) {
@@ -179,7 +284,7 @@ function renderGraph() {
     linkForce.links(data.relations.flatMap(r => r.result
       ? [{ source: r.a, target: r.result }, { source: r.b, target: r.result }]
       : [{ source: r.a, target: r.b }]));
-    if (!reducedMotion.matches && world.clientWidth) simulation.alpha(.65).restart();
+    resumeLayout(.65);
   }
   highlight();
 }
@@ -191,13 +296,19 @@ function highlight() {
 function renderList() {
   const list = $('relation-list');
   list.replaceChildren();
+  if (!data.concepts.length) {
+    list.textContent = 'Your map is empty. Add concepts from the library or create a new one.';
+    return;
+  }
   const ul = document.createElement('ul');
   for (const r of data.relations) {
     const row = document.createElement('li');
-    const label = document.createElement('strong');
+    const label = document.createElement('button');
+    label.className = 'list-relationship';
     label.textContent = r.result
       ? concept(r.a).name + ' + ' + concept(r.b).name + ' → ' + concept(r.result).name + ' · ' + type(r.type).name
       : concept(r.a).name + ' · ' + type(r.type).name + ' · ' + concept(r.b).name;
+    label.addEventListener('click', () => showRelationship(r));
     row.append(label);
     if (r.note) {
       const note = document.createElement('p');
@@ -235,6 +346,9 @@ function updateForm() {
   highlight();
 }
 function render() {
+  $('map-empty').hidden = data.concepts.length > 0;
+  $('copy-to-my-map').hidden = !isRandomMap() || !data.concepts.length;
+  $('reset-map').disabled = !data.concepts.length;
   const legend = $('legend');
   legend.replaceChildren(...data.types.map(item => {
     const label = document.createElement('span');
@@ -251,15 +365,16 @@ function render() {
   renderList();
 }
 function describe(a, b) {
-  const existing = data.relations.find(r => [r.a, r.b].includes(a.id) && [r.a, r.b].includes(b.id) && type(r.type).shape === type($('type').value).shape);
+  const shape = type($('type').value).shape;
+  const existing = data.relations.find(r => [r.a, r.b].includes(a.id) && [r.a, r.b].includes(b.id) && type(r.type).shape === shape);
   if (existing) return { ...existing, explanation: 'Suggested from a connection already in your atlas.' };
   const names = [normalize(a.name), normalize(b.name)].sort().join('|');
-  const known = {
-    'empiricism|rationalism': ['opposites', 'These traditions differ over how much knowledge depends on sense experience.'],
-    'idealism|materialism': ['opposites', 'These positions offer different accounts of what is fundamental to reality.'],
-    'deontology|duty ethics': ['equals', 'Duty ethics is a common name for deontological ethics.']
-  }[names];
-  if (known) return { type: known[0], note: known[1], explanation: 'Suggested from a starter example. Review the wording before adding.' };
+  for (const link of philosophyConnections) {
+    if (type(link.type).shape !== shape || [normalize(link.a), normalize(link.b)].sort().join('|') !== names) continue;
+    const result = link.result && data.concepts.find(item => normalize(item.name) === normalize(link.result));
+    if (link.result && !result) continue;
+    return { type: link.type, note: link.note, result: result?.id, explanation: 'Suggested from the concept library.' };
+  }
   const aliases = [a, b].map(item => normalize(item.name).replace(/^(the|a|an) /, ''));
   if (aliases[0] && aliases[0] === aliases[1]) return { type: 'equals', explanation: 'The names differ only by an article or punctuation. Check that they refer to the same idea.' };
   if (a.category && normalize(a.category) === normalize(b.category)) {
@@ -275,11 +390,39 @@ $('suggest').onclick = () => {
   $('type').value = suggestion.type;
   updateForm();
   if (suggestion.result) $('result').value = suggestion.result;
-  if (!$('note').value.trim() && suggestion.note) $('note').value = suggestion.note;
+  if (!$('note').value.trim() && suggestion.note) $('note').value = suggestion.note.slice(0, $('note').maxLength);
   highlight();
   status(suggestion.explanation);
 };
-$('relation-form').onsubmit = event => {
+const relationForm = $('relation-form');
+const proposalDialog = $('proposal-dialog');
+const proposalFields = ['source', 'target', 'type', 'result', 'note'];
+let previousDraft;
+let previousStatus;
+let proposalSaved = false;
+function proposeRelationship(a, b) {
+  if (proposalDialog.open) return;
+  previousDraft = proposalFields.map(id => $(id).value);
+  previousStatus = $('status').textContent;
+  proposalSaved = false;
+  $('proposal-body').append(relationForm);
+  $('source').value = a;
+  $('target').value = b;
+  $('result').value = '';
+  $('note').value = '';
+  $('type').value = 'related';
+  $('suggest').click();
+  proposalDialog.showModal();
+  $('type').focus();
+}
+proposalDialog.addEventListener('close', () => {
+  $('relation-editor').insertBefore(relationForm, $('new-type'));
+  for (const [index, id] of proposalFields.entries()) $(id).value = previousDraft[index];
+  updateForm();
+  status(proposalSaved ? 'Relationship added.' : previousStatus);
+  resumeLayout(proposalSaved ? .35 : 0);
+});
+relationForm.onsubmit = event => {
   event.preventDefault();
   const a = $('source').value;
   const b = $('target').value;
@@ -293,6 +436,10 @@ $('relation-form').onsubmit = event => {
   save();
   render();
   status('Relationship added.');
+  if (proposalDialog.open) {
+    proposalSaved = true;
+    proposalDialog.close();
+  }
 };
 for (const id of ['source','target','result','type']) $(id).onchange = () => { status(''); updateForm(); };
 $('list-toggle').onclick = () => {
@@ -398,6 +545,29 @@ $('use-concept').onclick = () => {
   $('detail-dialog').close();
   chooseConcept(activeConcept);
 };
+$('remove-concept').onclick = () => {
+  const item = concept(activeConcept);
+  if (!item) return;
+  archiveConcepts([item]);
+  data.concepts = data.concepts.filter(entry => entry !== item);
+  data.relations = data.relations.filter(link => ![link.a, link.b, link.result].includes(item.id));
+  $('detail-dialog').close();
+  save();
+  render();
+  status(item.name + ' removed from the map. It is available in the concept library.');
+  $(data.concepts.length ? 'map-scroll' : 'open-library').focus();
+};
+$('reset-map').onclick = () => $('reset-dialog').showModal();
+$('confirm-reset').onclick = () => {
+  archiveConcepts(data.concepts);
+  data.concepts = [];
+  data.relations = [];
+  $('reset-dialog').close();
+  save();
+  render();
+  status('Map cleared. Your concepts are available in the concept library.');
+  $('open-library').focus();
+};
 $('type-form').onsubmit = event => {
   event.preventDefault();
   const name = $('type-name').value.trim();
@@ -417,12 +587,97 @@ $('type-form').onsubmit = event => {
   $('type').focus();
   status('Relationship type added.');
 };
-render();
+function renderMapMode() {
+  $('map-title').textContent = isRandomMap() ? 'Random selection' : 'Concept map';
+  $('restore-map').hidden = !isRandomMap();
+  world.classList.toggle('random-map', isRandomMap());
+  render();
+}
+
+function switchMap(nextMap) {
+  if (!$('relation-list').hidden) $('list-toggle').click();
+  data = nextMap;
+  for (const id of ['source', 'target', 'result', 'note']) $(id).value = '';
+  status('');
+  renderMapMode();
+}
+
+$('randomize-map').onclick = () => {
+  const count = 5 + Math.floor(Math.random() * 16);
+  const currentNames = new Set(data.concepts.map(item => normalize(item.name)));
+  const alternatives = philosophyCatalog.filter(item => !currentNames.has(normalize(item.name)));
+  const pool = alternatives.length >= count ? alternatives : [...philosophyCatalog];
+  const available = new Set(pool.map(item => item.name));
+  const pairs = philosophyConnections.filter(link => !link.result && available.has(link.a) && available.has(link.b));
+  const first = pairs[Math.floor(Math.random() * pairs.length)];
+  const selected = first ? pool.filter(item => item.name === first.a || item.name === first.b) : [];
+  const remaining = pool.filter(item => !selected.includes(item));
+  while (selected.length < count) {
+    selected.push(remaining.splice(Math.floor(Math.random() * remaining.length), 1)[0]);
+  }
+  const columns = count <= 9 ? 3 : 4;
+  const rows = Math.ceil(count / columns);
+  const concepts = selected.map((item, index) => ({
+    ...item, id: unique(), x: (index % columns + .5) / columns, y: (Math.floor(index / columns) + .5) / rows
+  }));
+  const ids = new Map(concepts.map(item => [item.name, item.id]));
+  const relations = philosophyConnections.filter(link => ids.has(link.a) && ids.has(link.b) && (!link.result || ids.has(link.result)))
+    .map(link => ({ ...link, id: unique(), a: ids.get(link.a), b: ids.get(link.b), result: ids.get(link.result) }));
+  switchMap({ concepts, relations, types: structuredClone(personalMap.types) });
+  save();
+};
+
+$('restore-map').onclick = () => {
+  try { localStorage.removeItem(randomStorageKey); } catch {}
+  switchMap(personalMap);
+  $('randomize-map').focus();
+};
+
+function conceptsToCopy() {
+  const names = new Set(personalMap.concepts.map(item => normalize(item.name)));
+  const additions = [];
+  for (const item of data.concepts) {
+    const name = normalize(item.name);
+    if (names.has(name)) continue;
+    names.add(name);
+    additions.push(item);
+  }
+  return additions;
+}
+
+$('copy-to-my-map').onclick = () => {
+  if (!isRandomMap() || !data.concepts.length) return;
+  const count = conceptsToCopy().length;
+  $('copy-map-message').textContent = count
+    ? 'Are you sure you want to add all concepts from this random map to My map? ' +
+      count + (count === 1 ? ' concept will be added.' : ' concepts will be added.') + ' Existing concepts are skipped.'
+    : 'All concepts from this random map are already in My map.';
+  $('copy-map-status').textContent = '';
+  $('confirm-copy-map').disabled = count === 0;
+  $('copy-map-dialog').showModal();
+};
+
+$('confirm-copy-map').onclick = () => {
+  if (!isRandomMap()) return;
+  const additions = conceptsToCopy();
+  if (!additions.length) return;
+  const concepts = [...personalMap.concepts, ...additions.map(item => ({ ...item, id: unique() }))];
+  const updatedMap = { ...personalMap, concepts };
+  if (!saveMap(storageKey, updatedMap)) {
+    $('copy-map-status').textContent = 'The concepts could not be saved to My map in this browser.';
+    return;
+  }
+  personalMap = updatedMap;
+  $('copy-map-dialog').close();
+  status(additions.length + (additions.length === 1 ? ' concept copied' : ' concepts copied') + ' to My map.');
+};
+
+renderMapMode();
 $('type').value = 'related';
 updateForm();
 new ResizeObserver(() => updateHomes(true)).observe(world);
 reducedMotion.addEventListener('change', () => {
   if (reducedMotion.matches) simulation?.stop();
-  else simulation?.alpha(.35).restart();
+  else resumeLayout(.35);
 });
 if (!d3) status('The graph motion library could not load. The concept and relationship forms are still available.');
