@@ -8,10 +8,10 @@ const seed = {
     { id: 'justice', name: 'Justice', category: 'Political philosophy', detail: 'Questions about what people are owed and what makes institutions fair.', x: .77, y: .77 }
   ],
   types: [
-    { id: 'opposites', name: 'Opposites', shape: 'pair', color: '#e8a393' },
-    { id: 'equals', name: 'Equals', shape: 'pair', color: '#cbdc8e' },
-    { id: 'related', name: 'Related', shape: 'pair', color: '#a9c0e0' },
-    { id: 'synthesis', name: 'Synthesis', shape: 'synthesis', color: '#d5adea' }
+    { id: 'opposites', name: 'Opposes', shape: 'pair', color: '#e8a393' },
+    { id: 'equals', name: 'Is equivalent to', shape: 'pair', color: '#cbdc8e' },
+    { id: 'related', name: 'Relates to', shape: 'pair', color: '#a9c0e0' },
+    { id: 'synthesis', name: 'Combines into', shape: 'synthesis', color: '#d5adea' }
   ],
   relations: [
     { id: 'r1', a: 'freedom', b: 'cause', type: 'opposites', note: 'Incompatibilists hold that determinism rules out free will.' },
@@ -23,19 +23,23 @@ const seed = {
 const storageKey = 'philosophy-atlas-v1';
 const randomStorageKey = 'philosophy-atlas-random-v1';
 const relatedTypes = [
-  { id: 'scope', name: 'Subtype or part', color: '#91d4a0' },
-  { id: 'application', name: 'Application', color: '#85d4cd' },
-  { id: 'challenge', name: 'Challenge', color: '#f0a3ba' },
-  { id: 'grounding', name: 'Support or grounding', color: '#e8be7b' },
-  { id: 'contrast', name: 'Contrast', color: '#f2a577' },
-  { id: 'compatibility', name: 'Compatibility', color: '#b3b3f0' },
-  { id: 'shared-themes', name: 'Shared themes', color: '#c4ce9e' },
-  { id: 'influence', name: 'Influence', color: '#dc9ed1' }
+  { id: 'scope', name: 'Is a type or part of', color: '#91d4a0' },
+  { id: 'application', name: 'Applies to', color: '#85d4cd' },
+  { id: 'challenge', name: 'Challenges', color: '#f0a3ba' },
+  { id: 'grounding', name: 'Grounds', color: '#e8be7b' },
+  { id: 'contrast', name: 'Contrasts with', color: '#f2a577' },
+  { id: 'compatibility', name: 'Is compatible with', color: '#b3b3f0' },
+  { id: 'shared-themes', name: 'Shares themes with', color: '#c4ce9e' },
+  { id: 'influence', name: 'Influences', color: '#dc9ed1' }
 ].map(item => ({ ...item, shape: 'pair' }));
 
 function upgradeRelationshipTypes(map) {
-  const knownTypes = new Set(map.types.map(item => item.id));
-  map.types.push(...relatedTypes.filter(item => !knownTypes.has(item.id)).map(item => ({ ...item })));
+  const knownTypes = new Map(map.types.map(item => [item.id, item]));
+  for (const item of [...seed.types, ...relatedTypes]) {
+    const saved = knownTypes.get(item.id);
+    if (!saved) map.types.push({ ...item });
+    else saved.name = item.name;
+  }
   const names = new Map(map.concepts.map(item => [item.id, item.name]));
   for (const link of map.relations) {
     if (link.type !== 'related') continue;
@@ -411,7 +415,7 @@ function describe(a, b) {
   if (a.category && normalize(a.category) === normalize(b.category)) {
     return { type: 'related', note: 'Both concepts are filed under ' + a.category + '.', explanation: 'Suggested from the shared category.' };
   }
-  return { type: 'related', explanation: 'Related is a tentative starting point. Add a note if you can describe the connection.' };
+  return { type: 'related', explanation: 'This is a tentative suggestion. Add a note if you can describe the connection.' };
 }
 $('suggest').onclick = () => {
   const a = concept($('source').value);
