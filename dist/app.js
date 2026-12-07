@@ -16,19 +16,48 @@ const seed = {
   relations: [
     { id: 'r1', a: 'freedom', b: 'cause', type: 'opposites', note: 'Incompatibilists hold that determinism rules out free will.' },
     { id: 'r2', a: 'freedom', b: 'cause', result: 'compat', type: 'synthesis', note: 'Compatibilism argues that choices can be free in a deterministic world.' },
-    { id: 'r3', a: 'freedom', b: 'agency', type: 'related', note: 'Accounts of moral responsibility often ask what kind of freedom an agent needs.' },
-    { id: 'r4', a: 'agency', b: 'justice', type: 'related', note: 'Responsibility can inform judgments about fair treatment and punishment.' }
+    { id: 'r3', a: 'freedom', b: 'agency', type: 'grounding', note: 'Accounts of moral responsibility often ask what kind of freedom an agent needs.' },
+    { id: 'r4', a: 'agency', b: 'justice', type: 'grounding', note: 'Responsibility can inform judgments about fair treatment and punishment.' }
   ]
 };
 const storageKey = 'philosophy-atlas-v1';
 const randomStorageKey = 'philosophy-atlas-random-v1';
+const relatedTypes = [
+  { id: 'scope', name: 'Subtype or part', color: '#91d4a0' },
+  { id: 'application', name: 'Application', color: '#85d4cd' },
+  { id: 'challenge', name: 'Challenge', color: '#f0a3ba' },
+  { id: 'grounding', name: 'Support or grounding', color: '#e8be7b' },
+  { id: 'contrast', name: 'Contrast', color: '#f2a577' },
+  { id: 'compatibility', name: 'Compatibility', color: '#b3b3f0' },
+  { id: 'shared-themes', name: 'Shared themes', color: '#c4ce9e' },
+  { id: 'influence', name: 'Influence', color: '#dc9ed1' }
+].map(item => ({ ...item, shape: 'pair' }));
+
+function upgradeRelationshipTypes(map) {
+  const knownTypes = new Set(map.types.map(item => item.id));
+  map.types.push(...relatedTypes.filter(item => !knownTypes.has(item.id)).map(item => ({ ...item })));
+  const names = new Map(map.concepts.map(item => [item.id, item.name]));
+  for (const link of map.relations) {
+    if (link.type !== 'related') continue;
+    const starter = seed.relations.find(item => item.id === link.id && item.a === link.a &&
+      item.b === link.b && item.note === link.note);
+    const a = names.get(link.a);
+    const b = names.get(link.b);
+    const catalogMatch = philosophyConnections.find(item => relatedTypes.some(kind => kind.id === item.type) &&
+      item.note === link.note && ((item.a === a && item.b === b) || (item.a === b && item.b === a)));
+    const kind = starter?.type ?? catalogMatch?.type;
+    if (kind && !map.relations.some(item => item.type === kind &&
+      ((item.a === link.a && item.b === link.b) || (item.a === link.b && item.b === link.a)))) link.type = kind;
+  }
+  return map;
+}
 function readMap(key) {
   try {
     const saved = JSON.parse(localStorage.getItem(key));
-    if (Array.isArray(saved?.concepts) && saved.types?.length && Array.isArray(saved.relations)) return saved;
+    if (Array.isArray(saved?.concepts) && saved.types?.length && Array.isArray(saved.relations)) return upgradeRelationshipTypes(saved);
   } catch {}
 }
-let personalMap = readMap(storageKey) ?? structuredClone(seed);
+let personalMap = readMap(storageKey) ?? upgradeRelationshipTypes(structuredClone(seed));
 let data = readMap(randomStorageKey) ?? personalMap;
 const isRandomMap = () => data !== personalMap;
 function saveMap(key, map) {
@@ -350,7 +379,9 @@ function render() {
   $('copy-to-my-map').hidden = !isRandomMap() || !data.concepts.length;
   $('reset-map').disabled = !data.concepts.length;
   const legend = $('legend');
-  legend.replaceChildren(...data.types.map(item => {
+  const visibleTypes = new Set(data.relations.map(relation => relation.type));
+  legend.classList.toggle('legend-empty', visibleTypes.size === 0);
+  legend.replaceChildren(...data.types.filter(item => visibleTypes.has(item.id)).map(item => {
     const label = document.createElement('span');
     const dot = document.createElement('i');
     dot.style.setProperty('--color', item.color);
@@ -633,44 +664,102 @@ $('restore-map').onclick = () => {
   $('randomize-map').focus();
 };
 
-function conceptsToCopy() {
-  const names = new Set(personalMap.concepts.map(item => normalize(item.name)));
-  const additions = [];
-  for (const item of data.concepts) {
+function planMapCopy(source, destination) {
+  const concepts = [...destination.concepts];
+  const types = [...destination.types];
+  const relations = [...destination.relations];
+  const names = new Map(concepts.map(item => [normalize(item.name), item.id]));
+  const ids = new Map();
+  for (const item of source.concepts) {
     const name = normalize(item.name);
-    if (names.has(name)) continue;
-    names.add(name);
-    additions.push(item);
+    if (!names.has(name)) {
+      const id = unique();
+      concepts.push({ ...item, id });
+      names.set(name, id);
+    }
+    ids.set(item.id, names.get(name));
   }
-  return additions;
+  const knownTypes = new Map(types.map(item => [item.id, item]));
+  const sourceTypes = new Map(source.types.map(item => [item.id, item]));
+  const typeIds = new Map();
+  const key = link => JSON.stringify([[link.a, link.b].sort(), link.type, link.result ?? null]);
+  const existing = new Set(relations.map(key));
+  for (const link of source.relations) {
+    const a = ids.get(link.a);
+    const b = ids.get(link.b);
+    const result = ids.get(link.result);
+    const kind = sourceTypes.get(link.type);
+    if (!a || !b || a === b || !kind ||
+      (kind.shape === 'synthesis' && (!result || result === a || result === b))) continue;
+    if (!typeIds.has(kind.id)) {
+      const current = knownTypes.get(kind.id);
+      const id = current && (current.shape !== kind.shape || current.name !== kind.name)
+        ? types.find(item => item.shape === kind.shape && item.name === kind.name)?.id ?? unique()
+        : kind.id;
+      if (!knownTypes.has(id)) {
+        const definition = { ...kind, id };
+        types.push(definition);
+        knownTypes.set(id, definition);
+      }
+      typeIds.set(kind.id, id);
+    }
+    const copy = { ...link, a, b, result, type: typeIds.get(kind.id) };
+    const signature = key(copy);
+    if (existing.has(signature)) continue;
+    existing.add(signature);
+    relations.push({ ...copy, id: unique() });
+  }
+  return {
+    map: { ...destination, concepts, types, relations },
+    conceptCount: concepts.length - destination.concepts.length,
+    relationshipCount: relations.length - destination.relations.length
+  };
 }
 
+function copySummary({ conceptCount, relationshipCount }) {
+  return conceptCount + (conceptCount === 1 ? ' concept' : ' concepts') +
+    ' and ' + relationshipCount + (relationshipCount === 1 ? ' relationship' : ' relationships');
+}
 $('copy-to-my-map').onclick = () => {
   if (!isRandomMap() || !data.concepts.length) return;
-  const count = conceptsToCopy().length;
-  $('copy-map-message').textContent = count
-    ? 'Are you sure you want to add all concepts from this random map to My map? ' +
-      count + (count === 1 ? ' concept will be added.' : ' concepts will be added.') + ' Existing concepts are skipped.'
-    : 'All concepts from this random map are already in My map.';
+  const plan = planMapCopy(data, personalMap);
+  const hasChanges = plan.conceptCount || plan.relationshipCount;
+  $('copy-map-message').textContent = hasChanges
+    ? 'Add ' + copySummary(plan) + ' to My map? Existing items will be kept.'
+    : 'All concepts and relationships from this random map are already in My map.';
   $('copy-map-status').textContent = '';
-  $('confirm-copy-map').disabled = count === 0;
+  $('confirm-copy-map').disabled = !hasChanges;
   $('copy-map-dialog').showModal();
 };
 
 $('confirm-copy-map').onclick = () => {
   if (!isRandomMap()) return;
-  const additions = conceptsToCopy();
-  if (!additions.length) return;
-  const concepts = [...personalMap.concepts, ...additions.map(item => ({ ...item, id: unique() }))];
-  const updatedMap = { ...personalMap, concepts };
-  if (!saveMap(storageKey, updatedMap)) {
-    $('copy-map-status').textContent = 'The concepts could not be saved to My map in this browser.';
+  const plan = planMapCopy(data, personalMap);
+  if (!plan.conceptCount && !plan.relationshipCount) return;
+  if (!saveMap(storageKey, plan.map)) {
+    $('copy-map-status').textContent = 'The copy could not be saved to My map in this browser.';
     return;
   }
-  personalMap = updatedMap;
+  personalMap = plan.map;
   $('copy-map-dialog').close();
-  status(additions.length + (additions.length === 1 ? ' concept copied' : ' concepts copied') + ' to My map.');
+  status('Copied ' + copySummary(plan) + ' to My map.');
 };
+
+const mapMenu = $('map-menu');
+for (const id of ['list-toggle', 'reset-map']) {
+  $(id).addEventListener('click', event => {
+    mapMenu.open = false;
+    if (id === 'list-toggle' && event.isTrusted) $('map-menu-toggle').focus();
+  });
+}
+mapMenu.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !mapMenu.open) return;
+  mapMenu.open = false;
+  $('map-menu-toggle').focus();
+});
+document.addEventListener('click', event => {
+  if (mapMenu.open && !mapMenu.contains(event.target)) mapMenu.open = false;
+});
 
 renderMapMode();
 $('type').value = 'related';

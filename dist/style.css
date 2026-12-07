@@ -37,3 +37,12 @@
   #detail-dialog .actions [data-close]{justify-self:stretch}
 }
 .map-frame{position:relative}.map-frame:has(#map-scroll[hidden]){display:none}#export-map-image{position:absolute;z-index:3;right:12px;bottom:12px;width:36px;height:36px;display:grid;place-items:center;padding:0;font-size:21px;line-height:1;color:var(--accent);box-shadow:0 2px 6px #0008}#map-export-status:not(:empty){position:absolute;right:56px;bottom:15px;background:var(--panel);padding:4px 8px}
+.map-icon{width:38px;min-height:38px;padding:0;text-align:center;font-size:19px;line-height:1}
+#map-menu{position:relative;display:flex}
+#map-menu-toggle{display:grid;place-items:center;height:100%;list-style:none;border:1px solid var(--line);border-radius:8px;background:#22251e;cursor:pointer}
+#map-menu-toggle::-webkit-details-marker{display:none}
+#map-menu-toggle:hover{border-color:var(--accent)}
+#map-menu-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.map-menu-panel{position:absolute;z-index:5;right:0;top:calc(100% + 6px);display:grid;gap:4px;padding:6px;min-width:130px;background:var(--panel);border:1px solid var(--line);border-radius:9px;box-shadow:0 10px 24px #0007}
+.map-menu-panel button{text-align:left}
+.legend.legend-empty{display:none}

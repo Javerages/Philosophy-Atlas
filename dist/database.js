@@ -42,7 +42,9 @@ function parseDatabase(text) {
     });
     const typeIndex = new Map(types.map(entry => [entry.id, entry]));
     requireValid(typeIndex.size === types.length && seed.types.every(entry =>
-      typeIndex.get(entry.id)?.shape === entry.shape), 'A map has missing or duplicate relationship types.');
+      typeIndex.get(entry.id)?.shape === entry.shape) && relatedTypes.every(entry =>
+      !typeIndex.has(entry.id) || typeIndex.get(entry.id).shape === entry.shape),
+    'A map has missing, duplicate, or incompatible relationship types.');
     const relations = map.relations.map(entry => {
       const kind = typeIndex.get(entry?.type);
       requireValid(kind && ids.has(entry.a) && ids.has(entry.b) && entry.a !== entry.b, 'A relationship refers to a missing concept or type.');
@@ -54,7 +56,7 @@ function parseDatabase(text) {
     requireValid(new Set(relations.map(entry => entry.id)).size === relations.length, 'A map contains duplicate relationship identifiers.');
     requireValid(map.archivedConcepts === undefined || Array.isArray(map.archivedConcepts), 'The archived concepts are invalid.');
     const archivedConcepts = (map.archivedConcepts ?? []).map(conceptFields);
-    return { concepts, types, relations, archivedConcepts };
+    return upgradeRelationshipTypes({ concepts, types, relations, archivedConcepts });
   }
   const input = JSON.parse(text);
   requireValid(input?.format === databaseFormat && input.version === 1, 'Choose a Philosophy Atlas JSON backup.');
